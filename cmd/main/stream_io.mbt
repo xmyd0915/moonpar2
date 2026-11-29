@@ -112,6 +112,7 @@ fn repair_disk(
   base : String,
   target : String,
   replacements : Map[String, String],
+  resync : Bool,
 ) -> Unit raise {
   check_io(check_path(target))
   let source = (name : String) => {
@@ -128,6 +129,7 @@ fn repair_disk(
         check_io(check_path(stage + "/" + name))
         check_io(put_chunk(stage + "/" + name, at.to_double(), b))
       },
+      resync~,
     )
     check_io(check_path(target))
     let names = set

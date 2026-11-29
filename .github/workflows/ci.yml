@@ -50,3 +50,4 @@ jobs:
             _build/toolchain.txt
             _build/repair-plan.json
             _build/relocated.json
+            _build/shifted.json

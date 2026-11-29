@@ -14,6 +14,13 @@ priv struct Scan {
 }
 
 ///|
+fn Member::matches_slice(self : Member, i : Int32, block : BytesView) -> Bool {
+  let pos = 16 + i * 20
+  crc32(block) == le32(self.sums, pos + 16) &&
+  md5(block)[:] == self.sums[pos:pos + 16]
+}
+
+///|
 fn RecoverySet::scan(self : RecoverySet, files : Map[String, Bytes]) -> Scan {
   let blocks = []
   let status = []
@@ -36,9 +43,7 @@ fn RecoverySet::scan(self : RecoverySet, files : Map[String, Bytes]) -> Scan {
         } else {
           slice_at(b[start:end].to_owned(), 0, self.width)
         }
-        let offset = 16 + i * 20
-        if crc32(block) == le32(m.sums, offset + 16) &&
-          md5(block) == m.sums[offset:offset + 16].to_owned() {
+        if m.matches_slice(i, block) {
           blocks.push(Some(block))
           continue
         }

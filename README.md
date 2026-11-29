@@ -33,6 +33,7 @@ node /path/to/moonpar2.cjs repair restored backup.par2
 - `plan` 读取源数据，列出当前缺块数和可用恢复方程的秩。`healthy` 表示受保护文件完好，`repairable` 表示现有方程足够，两者退出码均为 0。`insufficient` 表示还需更多独立恢复数据，退出码为 1。仅校验成员的问题单列。此命令只读，适合在写出恢复目录前检查手头的分卷。
 - `repair` 分块读取和写入暂存目录，整文件校验通过后交付到新的输出目录，自动建立子目录，保留原件。恢复块不足时返回 2，不创建输出目录；交付时写盘中断后请使用另一个新目录重试。
 - 文件改名或搬走后，可给 `plan` 和 `repair` 加上 `--search 文件或目录`，也可重复指定。目录会递归搜索，相对路径从数据根目录解析。每个找到的完整副本会显示为 `matched 原路径 <- 副本路径`，这些文件无需消耗恢复块。
+- 文件内容发生插入或删除时，给 `plan` 和 `repair` 加上 `--resync`。它在受损文件内寻找偏移已改变的完整数据块，每找到一块，就少需要一块恢复数据。可以与 `--search` 合用。
 - `--base-dir ROOT` 显式指定数据根目录。读取默认以第一个卷所在目录为根；从索引或任意恢复分卷自动发现同目录的同名分卷组。`--no-discovery` 仅使用显式列出的卷，适合精确选择剩余恢复数据。
 - `create --check-only FILE` 将文件记入仅校验列表；修复输出只包含参与恢复的文件。已通过 MultiPar 校验和修复验证；par2cmdline 1.4.0 对这一标准功能有[已定位的实现缺陷](docs/CONFORMANCE.md)。
 
@@ -44,10 +45,17 @@ node /path/to/moonpar2.cjs repair --search ../相册 restored backup.par2
 node /path/to/moonpar2.cjs verify --base-dir restored backup.par2
 ```
 
+如果原路径上的文件仍在，但普通 `plan` 报告缺块过多，可以先评估错位扫描能找回多少数据，再用同一选项修复：
+
+```sh
+node /path/to/moonpar2.cjs plan --resync backup.par2
+node /path/to/moonpar2.cjs repair --resync restored backup.par2
+```
+
 ## 作为 MoonBit 库
 
 ```sh
-moon add xmyd0915/moonpar2@0.6.0
+moon add xmyd0915/moonpar2@0.7.0
 ```
 
 在包配置导入 `"xmyd0915/moonpar2" @par`，通过 `create`、`read_set`、`verify`、`repair` 处理内存数据。大文件应用使用 `create_stream`、`verify_stream`、`repair_stream`，通过回调提供分块读写；长度及偏移采用 UInt64。核心库不访问磁盘、不调用外部 PAR2 程序。完整[调用示例](examples/library/main.mbt)可以通过 `moon run examples/library --target js` 运行。
@@ -56,10 +64,11 @@ moon add xmyd0915/moonpar2@0.6.0
 
 ## 支持范围
 
-| 项目 | 0.6.0 |
+| 项目 | 0.7.0 |
 | --- | --- |
 | 文件与目录 | 最多 4096 个普通文件，含空文件；中文、日文、emoji 和多级相对路径 |
 | 改名与移动 | 按文件长度、前 16 KiB MD5 和整文件 MD5 匹配完整副本，CLI 每次最多搜索 4096 个候选文件 |
+| 源数据错位 | 按 IFSC 的 CRC32 和 MD5 匹配同一文件中仍完整的块，包括末尾短块和内容重复的块 |
 | 大文件 | 命令行默认流式处理；64 位长度与偏移，内存不随源文件总量线性增长 |
 | 源块 | 最多 32768 个，块宽为 4 的倍数，自动选择或手动指定 |
 | 恢复数据 | 最多 32 个不同恢复块，输入卷总计 64 MiB |
@@ -67,7 +76,7 @@ moon add xmyd0915/moonpar2@0.6.0
 | 分卷 | 索引与恢复分卷写出、同组自动发现、各恢复分卷自带两份元数据 |
 | 路径保护 | 拒绝越界、绝对路径、设备名、冲突布局、符号链接与目录联接 |
 
-修复能力取决于损失块数和剩余恢复方程的独立性，不等于一定能恢复整个丢失文件。恢复块数量和块宽共同决定冗余量；例如 8 个 256 KiB 恢复块约占 2 MiB 加元数据，可修复至多 8 个丢失块。空目录、源数据错位扫描及 Packed 扩展未实现。
+修复能力取决于损失块数和剩余恢复方程的独立性。例如 8 个 256 KiB 恢复块约占 2 MiB 加元数据，可修复至多 8 个丢失块。空目录及 Packed 扩展尚未实现。
 
 大文件验收可运行 `python tests/streaming.py --mib 4096 --par2 /path/to/par2`：脚本使用超过 4 GiB 的真实文件，在 256 MiB Node 堆限制下创建、校验和修复，检查完整 SHA-256 和进程峰值内存。
 
@@ -96,6 +105,7 @@ python tests/streaming.py --mib 1024 --par2 /path/to/par2 --report _build/stream
 python tests/unicode_interop.py --par2 /path/to/par2
 python tests/volumes.py --par2 /path/to/par2 --report _build/volumes.json
 python tests/relocated.py --par2 /path/to/par2 --report _build/relocated.json
+python tests/shifted.py --par2 /path/to/par2 --report _build/shifted.json
 ```
 
 参考工具固定为 [par2cmdline 1.4.0](https://github.com/Parchive/par2cmdline/releases/tag/v1.4.0) 和 [MultiPar 1.3.3.6](https://github.com/Yutaka-Sawada/MultiPar/releases/tag/v1.3.3.6) 官方包。双方分别写入、读取和修复目录备份，修复结果以 SHA-256 比对；四类核心数据包还做逐字节对照。中文目录通过两款工具双向修复；MultiPar 还验证仅校验列表及相关恢复。Windows CI 下载固定 SHA-256 的 MultiPar 归档完成验证。

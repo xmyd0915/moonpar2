@@ -1,5 +1,5 @@
 ///|
-let usage = "moonpar2 create [--base-dir ROOT] [--recovery-blocks N] [--slice-size BYTES] [--volume-blocks N] [--check-only FILE] SET.par2 FILE_OR_DIR...\nmoonpar2 inspect [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 verify [--base-dir ROOT] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 plan [--base-dir ROOT] [--search FILE_OR_DIR] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 repair [--base-dir ROOT] [--search FILE_OR_DIR] [--no-discovery] NEW_DIRECTORY INDEX.par2 [VOLUME.par2 ...]"
+let usage = "moonpar2 create [--base-dir ROOT] [--recovery-blocks N] [--slice-size BYTES] [--volume-blocks N] [--check-only FILE] SET.par2 FILE_OR_DIR...\nmoonpar2 inspect [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 verify [--base-dir ROOT] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 plan [--base-dir ROOT] [--search FILE_OR_DIR] [--resync] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 repair [--base-dir ROOT] [--search FILE_OR_DIR] [--resync] [--no-discovery] NEW_DIRECTORY INDEX.par2 [VOLUME.par2 ...]"
 
 ///|
 fn number(text : String) -> Int32 raise {
@@ -27,7 +27,7 @@ fn run(args : Array[String]) -> Int32 raise {
     return 0
   }
   if args == ["--version"] {
-    println("MoonPar2 0.6.0")
+    println("MoonPar2 0.7.0")
     return 0
   }
   guard args.length() >= 2 else { fail(usage) }
@@ -37,10 +37,16 @@ fn run(args : Array[String]) -> Int32 raise {
   let mut width : Int32? = None
   let mut per_volume : Int32? = None
   let mut discovery = true
+  let mut resync = false
   let checks : Array[String] = []
   let search_roots : Array[String] = []
   let mut at = 1
   while at < args.length() && args[at].has_prefix("--") {
+    if args[at] == "--resync" && (op == "plan" || op == "repair") {
+      resync = true
+      at = at + 1
+      continue
+    }
     if args[at] == "--no-discovery" && op != "create" {
       discovery = false
       at = at + 1
@@ -169,9 +175,11 @@ fn run(args : Array[String]) -> Int32 raise {
   let base = base_opt.unwrap_or(parent(args[start]))
   check_io(check_path(base))
   let statuses = if op != "repair" || !search_roots.is_empty() {
-    set.verify_stream(name => size_of(base + "/" + name), (name, at, n) => {
-      chunk(base + "/" + name, at, n)
-    })
+    set.verify_stream(
+      name => size_of(base + "/" + name),
+      (name, at, n) => chunk(base + "/" + name, at, n),
+      resync=resync && op == "plan",
+    )
   } else {
     []
   }
@@ -220,7 +228,7 @@ fn run(args : Array[String]) -> Int32 raise {
     }
     return code
   }
-  repair_disk(set, base, args[at], replacements) catch {
+  repair_disk(set, base, args[at], replacements, resync) catch {
     e => fail(e.to_string() + "; creators: " + set.creators().join("; "))
   }
   println(

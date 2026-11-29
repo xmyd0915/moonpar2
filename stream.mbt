@@ -180,7 +180,7 @@ pub fn create_stream(
   }
   let out = @buffer.Buffer()
   let creator = @utf8.encode(
-    "MoonPar2 0.6.0 https://github.com/xmyd0915/moonpar2",
+    "MoonPar2 0.7.0 https://github.com/xmyd0915/moonpar2",
   )
   out.write_bytesview(
     write_packet(
@@ -208,7 +208,7 @@ pub fn create_stream(
 ///|
 priv struct StreamScan {
   status : Array[FileStatus]
-  good : Array[Bool]
+  offsets : Array[UInt64?]
 }
 
 ///|
@@ -216,11 +216,13 @@ fn RecoverySet::scan_stream(
   self : RecoverySet,
   size : (String) -> UInt64? raise,
   reader : (String, UInt64, Int32) -> Bytes raise,
+  resync : Bool,
 ) -> StreamScan raise {
   let status = []
-  let good = []
+  let offsets = []
   for m in self.members {
     let actual = size(m.name)
+    let first_index = offsets.length()
     let bad = []
     let digest = Digest::new()
     let mut at = 0UL
@@ -233,8 +235,7 @@ fn RecoverySet::scan_stream(
         digest.update(bytes)
         if m.recoverable {
           let block = slice_at(bytes, 0, self.width)
-          crc32(block) == le32(m.sums, 32 + bi * 20) &&
-          md5(block) == m.sums[16 + bi * 20:32 + bi * 20].to_owned()
+          m.matches_slice(bi, block)
         } else {
           true
         }
@@ -242,7 +243,7 @@ fn RecoverySet::scan_stream(
         false
       }
       if m.recoverable {
-        good.push(valid)
+        offsets.push(if valid { Some(at) } else { None })
         if !valid {
           bad.push(bi)
         }
@@ -253,38 +254,50 @@ fn RecoverySet::scan_stream(
     let healthy = actual == Some(m.length) &&
       bad.is_empty() &&
       digest.finish() == m.hash
+    let remaining = if resync && !bad.is_empty() && actual is Some(length) {
+      resync_member(m, length, self.width, bad, first_index, offsets, reader)
+      bad.filter(i => offsets[first_index + i] is None)
+    } else {
+      bad
+    }
     status.push({
       name: m.name,
       healthy,
       missing: actual is None,
-      damaged_slices: bad,
+      damaged_slices: remaining,
       recoverable: m.recoverable,
     })
   }
-  { status, good, }
+  { status, offsets, }
 }
 
 ///|
+/// With resync=true, damaged_slices counts slices still unavailable after
+/// scanning each damaged member for surviving bytes. Health describes the
+/// file at its original offsets, even when every slice can be found elsewhere in it.
 pub fn RecoverySet::verify_stream(
   self : RecoverySet,
   size : (String) -> UInt64? raise,
   reader : (String, UInt64, Int32) -> Bytes raise,
+  resync~ : Bool = false,
 ) -> Array[FileStatus] raise {
-  self.scan_stream(size, reader).status
+  self.scan_stream(size, reader, resync).status
 }
 
 ///|
 /// Writes to a caller-provided staging sink. Publish the sink only on success.
+/// With resync=true, reuse complete slices found at other offsets in the same member.
 pub fn RecoverySet::repair_stream(
   self : RecoverySet,
   size : (String) -> UInt64? raise,
   reader : (String, UInt64, Int32) -> Bytes raise,
   writer : (String, UInt64, Bytes) -> Unit raise,
+  resync~ : Bool = false,
 ) -> Unit raise {
-  let scan = self.scan_stream(size, reader)
+  let scan = self.scan_stream(size, reader, resync)
   let missing = []
-  for i = 0; i < scan.good.length(); i = i + 1 {
-    if !scan.good[i] {
+  for i, location in scan.offsets {
+    if location is None {
       missing.push(i)
     }
   }
@@ -298,7 +311,7 @@ pub fn RecoverySet::repair_stream(
   } else {
     exponents.map(fn(e) { as_words(self.parity[e]) })
   }
-  let bases = slice_bases(scan.good.length())
+  let bases = slice_bases(scan.offsets.length())
   let mut index = 0
   if !missing.is_empty() {
     for m in self.members {
@@ -309,8 +322,8 @@ pub fn RecoverySet::repair_stream(
       let mut bi = 0
       while at < m.length {
         let n = minimum(self.width.to_uint64(), m.length - at).to_int()
-        if scan.good[index] {
-          let data = read_exact(reader, m.name, at, n)
+        if scan.offsets[index] is Some(location) {
+          let data = read_exact(reader, m.name, location, n)
           let block = slice_at(data, 0, self.width)
           if md5(block) != m.sums[16 + bi * 20:32 + bi * 20].to_owned() {
             fail("source changed during repair")
@@ -352,7 +365,7 @@ pub fn RecoverySet::repair_stream(
       let b = if reconstructed.get(index) is Some(r) {
         r[:n].to_owned()
       } else {
-        read_exact(reader, m.name, at, n)
+        read_exact(reader, m.name, scan.offsets[index].unwrap(), n)
       }
       digest.update(b)
       writer(m.name, at, b)

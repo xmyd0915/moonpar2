@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Recover intact slices from new byte offsets within a damaged file. Use `plan --resync` to count the remaining missing slices and `repair --resync` to rebuild the original contents.
+- Enable the same search for a random-access store with `resync=true` on `verify_stream` and `repair_stream`. The scanner checks both IFSC hashes and handles short final slices and repeated contents.
+- Compare insertion, deletion and same-length edits across MoonPar2 and par2cmdline in both directions, including index-only recovery and an edited large file under a bounded Node heap.
+
 ## 0.6.0
 
 - Find intact renamed or moved files with repeatable `--search FILE_OR_DIR` arguments to `plan` and `repair`. Restore their original paths and reserve recovery blocks for the remaining damage.
