@@ -44,6 +44,7 @@ pub(all) struct FileStatus {
 type RecoverySet
 pub fn RecoverySet::creators(Self) -> Array[String]
 pub fn RecoverySet::files(Self) -> Array[FileInfo]
+pub fn RecoverySet::find_replacements(Self, Array[String], Array[(String, UInt64)], (String, UInt64, Int32) -> Bytes raise) -> Map[String, String] raise
 pub fn RecoverySet::names(Self) -> Array[String]
 pub fn RecoverySet::plan_repair(Self, Array[FileStatus]) -> RepairPlan raise
 pub fn RecoverySet::recovery_blocks(Self) -> Int32

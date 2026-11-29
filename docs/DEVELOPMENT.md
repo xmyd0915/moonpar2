@@ -5,6 +5,7 @@
 - `packet.mbt` 负责校验和重同步；`volume.mbt` 组装元数据。
 - `split.mbt` 保留包内容并分组恢复卷；`cmd/main/volumes.mbt` 负责同组发现及排他写出；`tests/volumes.py` 覆盖跨工具分卷工作流。
 - `manifest.mbt` 处理文件描述、路径与块视图；`create.mbt` 写卷。
+- `locate.mbt` 通过 FileDesc 匹配完整副本。`cmd/main/search.mbt` 枚举用户指定的候选文件，`tests/relocated.py` 验证改名与块损坏同时发生时的修复。
 - `field.mbt`、`encode.mbt`、`recover.mbt` 处理有限域及恢复方程。
 - `verify.mbt` 与 `repair.mbt` 提供文件级接口；Node I/O 集中在 `cmd/main`。
 - `stream.mbt` 提供分块 I/O 回调；`checksum.mbt` 提供增量 MD5；`cmd/main/stream_io.mbt` 负责磁盘分块与暂存交付。

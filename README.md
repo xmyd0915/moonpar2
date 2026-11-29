@@ -32,13 +32,22 @@ node /path/to/moonpar2.cjs repair restored backup.par2
 - `verify` 检查源文件。退出码 0 为全部正常，1 为文件缺失或损坏，2 为参数、格式或文件操作错误。坏包告警与源文件状态分别报告。
 - `plan` 读取源数据，列出当前缺块数和可用恢复方程的秩。`healthy` 表示受保护文件完好，`repairable` 表示现有方程足够，两者退出码均为 0。`insufficient` 表示还需更多独立恢复数据，退出码为 1。仅校验成员的问题单列。此命令只读，适合在写出恢复目录前检查手头的分卷。
 - `repair` 分块读取和写入暂存目录，整文件校验通过后交付到新的输出目录，自动建立子目录，保留原件。恢复块不足时返回 2，不创建输出目录；交付时写盘中断后请使用另一个新目录重试。
+- 文件改名或搬走后，可给 `plan` 和 `repair` 加上 `--search 文件或目录`，也可重复指定。目录会递归搜索，相对路径从数据根目录解析。每个找到的完整副本会显示为 `matched 原路径 <- 副本路径`，这些文件无需消耗恢复块。
 - `--base-dir ROOT` 显式指定数据根目录。读取默认以第一个卷所在目录为根；从索引或任意恢复分卷自动发现同目录的同名分卷组。`--no-discovery` 仅使用显式列出的卷，适合精确选择剩余恢复数据。
 - `create --check-only FILE` 将文件记入仅校验列表；修复输出只包含参与恢复的文件。已通过 MultiPar 校验和修复验证；par2cmdline 1.4.0 对这一标准功能有[已定位的实现缺陷](docs/CONFORMANCE.md)。
+
+例如，一张照片被移到 `../相册`，另一份文档坏了一个块。先查看剩余恢复块是否足够，再按卷中记录的名称写入新目录：
+
+```sh
+node /path/to/moonpar2.cjs plan --search ../相册 backup.par2
+node /path/to/moonpar2.cjs repair --search ../相册 restored backup.par2
+node /path/to/moonpar2.cjs verify --base-dir restored backup.par2
+```
 
 ## 作为 MoonBit 库
 
 ```sh
-moon add xmyd0915/moonpar2@0.5.0
+moon add xmyd0915/moonpar2@0.6.0
 ```
 
 在包配置导入 `"xmyd0915/moonpar2" @par`，通过 `create`、`read_set`、`verify`、`repair` 处理内存数据。大文件应用使用 `create_stream`、`verify_stream`、`repair_stream`，通过回调提供分块读写；长度及偏移采用 UInt64。核心库不访问磁盘、不调用外部 PAR2 程序。完整[调用示例](examples/library/main.mbt)可以通过 `moon run examples/library --target js` 运行。
@@ -47,9 +56,10 @@ moon add xmyd0915/moonpar2@0.5.0
 
 ## 支持范围
 
-| 项目 | 0.5.0 |
+| 项目 | 0.6.0 |
 | --- | --- |
 | 文件与目录 | 最多 4096 个普通文件，含空文件；中文、日文、emoji 和多级相对路径 |
+| 改名与移动 | 按文件长度、前 16 KiB MD5 和整文件 MD5 匹配完整副本，CLI 每次最多搜索 4096 个候选文件 |
 | 大文件 | 命令行默认流式处理；64 位长度与偏移，内存不随源文件总量线性增长 |
 | 源块 | 最多 32768 个，块宽为 4 的倍数，自动选择或手动指定 |
 | 恢复数据 | 最多 32 个不同恢复块，输入卷总计 64 MiB |
@@ -85,6 +95,7 @@ python tests/capacity.py --mib 256 --par2 /path/to/par2 --report _build/capacity
 python tests/streaming.py --mib 1024 --par2 /path/to/par2 --report _build/streaming.json
 python tests/unicode_interop.py --par2 /path/to/par2
 python tests/volumes.py --par2 /path/to/par2 --report _build/volumes.json
+python tests/relocated.py --par2 /path/to/par2 --report _build/relocated.json
 ```
 
 参考工具固定为 [par2cmdline 1.4.0](https://github.com/Parchive/par2cmdline/releases/tag/v1.4.0) 和 [MultiPar 1.3.3.6](https://github.com/Yutaka-Sawada/MultiPar/releases/tag/v1.3.3.6) 官方包。双方分别写入、读取和修复目录备份，修复结果以 SHA-256 比对；四类核心数据包还做逐字节对照。中文目录通过两款工具双向修复；MultiPar 还验证仅校验列表及相关恢复。Windows CI 下载固定 SHA-256 的 MultiPar 归档完成验证。

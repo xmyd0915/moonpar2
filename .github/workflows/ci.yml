@@ -49,3 +49,4 @@ jobs:
             _build/volumes.json
             _build/toolchain.txt
             _build/repair-plan.json
+            _build/relocated.json

@@ -34,7 +34,7 @@ recovered 3 files into restored
 
 ## 用自己的目录
 
-将构建产物 `_build/js/debug/build/cmd/main/main.js` 复制为 `moonpar2.cjs`。以下命令在数据根目录运行：
+构建后在仓库根目录运行 `python tools/package_cli.py moonpar2.cjs` 即可生成带有许可声明的独立命令行。以下命令在数据根目录运行：
 
 ```sh
 node /path/to/moonpar2.cjs create --recovery-blocks 8 backup.par2 documents photos

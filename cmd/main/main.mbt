@@ -1,5 +1,5 @@
 ///|
-let usage = "moonpar2 create [--base-dir ROOT] [--recovery-blocks N] [--slice-size BYTES] [--volume-blocks N] [--check-only FILE] SET.par2 FILE_OR_DIR...\nmoonpar2 inspect [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 verify [--base-dir ROOT] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 plan [--base-dir ROOT] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 repair [--base-dir ROOT] [--no-discovery] NEW_DIRECTORY INDEX.par2 [VOLUME.par2 ...]"
+let usage = "moonpar2 create [--base-dir ROOT] [--recovery-blocks N] [--slice-size BYTES] [--volume-blocks N] [--check-only FILE] SET.par2 FILE_OR_DIR...\nmoonpar2 inspect [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 verify [--base-dir ROOT] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 plan [--base-dir ROOT] [--search FILE_OR_DIR] [--no-discovery] INDEX.par2 [VOLUME.par2 ...]\nmoonpar2 repair [--base-dir ROOT] [--search FILE_OR_DIR] [--no-discovery] NEW_DIRECTORY INDEX.par2 [VOLUME.par2 ...]"
 
 ///|
 fn number(text : String) -> Int32 raise {
@@ -27,7 +27,7 @@ fn run(args : Array[String]) -> Int32 raise {
     return 0
   }
   if args == ["--version"] {
-    println("MoonPar2 0.5.0")
+    println("MoonPar2 0.6.0")
     return 0
   }
   guard args.length() >= 2 else { fail(usage) }
@@ -38,6 +38,7 @@ fn run(args : Array[String]) -> Int32 raise {
   let mut per_volume : Int32? = None
   let mut discovery = true
   let checks : Array[String] = []
+  let search_roots : Array[String] = []
   let mut at = 1
   while at < args.length() && args[at].has_prefix("--") {
     if args[at] == "--no-discovery" && op != "create" {
@@ -48,6 +49,12 @@ fn run(args : Array[String]) -> Int32 raise {
     guard at + 1 < args.length() else { fail(usage) }
     match args[at] {
       "--base-dir" => base_opt = Some(args[at + 1])
+      "--search" if op == "plan" || op == "repair" => {
+        if args[at + 1].is_empty() {
+          fail("expected a search file or directory")
+        }
+        search_roots.push(args[at + 1])
+      }
       "--recovery-blocks" if op == "create" => parity = number(args[at + 1])
       "--slice-size" if op == "create" => width = Some(number(args[at + 1]))
       "--volume-blocks" if op == "create" =>
@@ -161,13 +168,23 @@ fn run(args : Array[String]) -> Int32 raise {
   }
   let base = base_opt.unwrap_or(parent(args[start]))
   check_io(check_path(base))
+  let statuses = if op != "repair" || !search_roots.is_empty() {
+    set.verify_stream(name => size_of(base + "/" + name), (name, at, n) => {
+      chunk(base + "/" + name, at, n)
+    })
+  } else {
+    []
+  }
+  let replacements = search_sources(set, base, search_roots, statuses)
   if op == "verify" || op == "plan" {
-    let statuses = set.verify_stream(name => size_of(base + "/" + name), (
-      name,
-      at,
-      n,
-    ) => chunk(base + "/" + name, at, n))
     if op == "plan" {
+      // Matched files still need writing at their archive paths, but their
+      // bytes are available from complete copies without using recovery blocks.
+      for i, status in statuses {
+        if replacements.contains(status.name) {
+          statuses[i] = { ..status, missing: false, damaged_slices: [], }
+        }
+      }
       let result = set.plan_repair(statuses)
       let label = match result.state {
         Healthy => "healthy"
@@ -203,7 +220,7 @@ fn run(args : Array[String]) -> Int32 raise {
     }
     return code
   }
-  repair_disk(set, base, args[at]) catch {
+  repair_disk(set, base, args[at], replacements) catch {
     e => fail(e.to_string() + "; creators: " + set.creators().join("; "))
   }
   println(

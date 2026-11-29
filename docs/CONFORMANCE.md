@@ -1,10 +1,10 @@
 # PAR2 2.0 符合性与兼容范围
 
-MoonPar2 的符合性目标是完整理解 [PAR2 2.0 核心格式](https://parchive.sourceforge.net/docs/specifications/parity-volume-spec/article-spec.html)的五类包、文件分组、块排序、校验与恢复关系，并在损坏卷中继续使用有效包。0.5.0 实现这些核心语义，并支持 Unicode Filename、64 位分块 I/O 和分卷写出与自动发现。下表列出已验证行为、资源范围及可选扩展。
+MoonPar2 的符合性目标是实现 PAR2 2.0 核心格式的五类包、文件分组、块排序、校验与恢复，并在损坏卷中继续使用有效包。0.6.0 也支持 Unicode Filename、64 位分块 I/O、分卷写出与自动发现，以及按 File Description 找回完整的改名文件。[PAR2 2.0 格式规范](https://parchive.sourceforge.net/docs/specifications/parity-volume-spec/article-spec.html)
 
 ## 核心覆盖矩阵
 
-| 规范部分 | 0.5.0 行为 | 可运行证据 |
+| 规范部分 | 0.6.0 行为 | 可运行证据 |
 | --- | --- | --- |
 | Packet Header | 识别魔数、小端长度、4 字节倍数及包 MD5；扫描按字节推进，不依赖损坏后仍然对齐 | `conformance_wbtest.mbt`；`tests/conformance.py` |
 | 坏包与截断 | 丢弃校验失败的包；错误长度、插入字节和截断尾部不遮蔽后面的有效包；报告跳过字节数 | 两种写入器 × 两种修复器的 7 类卷样本 |
@@ -12,6 +12,7 @@ MoonPar2 的符合性目标是完整理解 [PAR2 2.0 核心格式](https://parch
 | 冲突、不同集合 | 拒绝校验有效但内容冲突的重复关键元数据或恢复块；拒绝混合的已识别数据集合 | `volume.mbt` 与核心回归测试 |
 | Main | 写入时按 128 位小端数值分别排序恢复及非恢复文件 ID；读取时保留两组角色和源块次序；只读校验集合允许零个恢复文件 | 与 par2cmdline 的核心包逐字节相等；空集合语义单测 |
 | File Description | 整文件 MD5、前 16 KiB MD5、长度、名称和 ID；支持多级相对路径及空文件 | 嵌套同名文件、零字节文件、4096 文件恢复 |
+| 完整文件匹配 | 按长度和前 16 KiB 的 MD5 筛选候选文件，通过整文件 MD5 后才计入可用数据。可恢复互换名称的文件，也可用剩余分卷修复其他坏块 | `locate_wbtest.mbt`、`tests/relocated.py`，两种工具分别创建和修复，输出逐文件核对 SHA-256 |
 | IFSC | 按源块顺序计算 CRC32 和 MD5，尾块补零；恢复文件缺失必要分块校验时拒绝加载 | 尾块损坏测试；标准包逐字节对照 |
 | Recovery Slice | GF(2¹⁶)、生成多项式 0x1100B、标准源块常量和恢复指数；秩不足不产生结果 | 32768 个不同源块常量、32768 块实际文件、非零指数参考卷 |
 | Creator | 写入版本和联系 URL；`inspect` 显示创建者；加载及修复失败附带已读取的创建者信息 | 演示输出及缺少 Main / 恢复块失败用例 |
@@ -27,13 +28,14 @@ MoonPar2 的符合性目标是完整理解 [PAR2 2.0 核心格式](https://parch
 
 命令行对每一级已有路径组件检查符号链接和 Windows 目录联接，并拒绝跟随。输入打开时再次检查普通文件及读取长度，输出采用排他创建。测试覆盖输入、输出祖先联接和校验和完全有效的恶意路径包。跨平台路径检查不能替代操作系统沙箱：不要允许其他进程在运行期间恶意替换目录。
 
-空目录、权限、时间戳与符号链接本身不是本版本的备份对象。源文件改名以及源数据插入、删除后的错位扫描尚未实现；卷内插入、删除字节后的包重同步则已实现。
+文件改名或移动后，给 `plan` 或 `repair` 传入一个或多个 `--search` 即可搜索完整副本。输出使用卷中记录的原路径。一个副本可提供多个内容相同的成员。候选只在部分块相同、或因插入和删除而导致数据错位时，当前版本尚不能从中提取零散块。恢复卷自身插入或删除字节后的包重同步已实现。备份内容覆盖普通文件的路径和数据，空目录、权限、时间戳及符号链接本身均未记录。
 
 ## 资源范围
 
 | 维度 | 上限与验证 |
 | --- | --- |
 | 文件数 | 4096 个；4096 个文件分布于 64 个目录的恢复通过，4097 个被拒绝 |
+| 搜索候选文件 | 命令行一次最多 4096 个普通文件。长度不同的候选无需读取内容，前缀相符后按至多 1 MiB 分块验完整文件 |
 | 总输入 | 流式处理，64 位长度和偏移；内存接口保留 256 MiB 预算，大文件使用流式 API |
 | 源块数 | 至多 32768；达到格式核心算法的源块数量上限。仅校验文件不占恢复方程的源块 |
 | 块宽 | 4 的正整数倍，至多 16 MiB；创建可用 `--slice-size` 明确指定 |
@@ -62,9 +64,12 @@ moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon build cmd/main --target js --deny-warn
 python tests/conformance.py --par2 /path/to/par2 --report _build/conformance.json
+python tests/relocated.py --par2 /path/to/par2 --report _build/relocated.json
 python tests/capacity.py --mib 256 --par2 /path/to/par2 --report _build/capacity.json
 python tests/streaming.py --mib 1024 --par2 /path/to/par2 --report _build/streaming.json
 python tests/unicode_interop.py --par2 /path/to/par2 --multipar /path/to/par2j64.exe
 ```
+
+改名测试还会移动一个 64 MiB + 1 字节的真实文件，仅用参考工具生成的索引和移动后的文件恢复，核对完整 SHA-256，并记录搜索与恢复的进程峰值内存。给 `tests/relocated.py` 添加 `--large-mib 4096` 可对超过 4 GiB 的文件运行同一用例。
 
 GitHub Actions 在 Ubuntu 和 Windows 使用相同入口，并上传结果 JSON，便于逐项核对通过与兼容限制。

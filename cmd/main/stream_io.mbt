@@ -111,15 +111,19 @@ fn repair_disk(
   set : @par.RecoverySet,
   base : String,
   target : String,
+  replacements : Map[String, String],
 ) -> Unit raise {
   check_io(check_path(target))
+  let source = (name : String) => {
+    replacements.get(name).unwrap_or_else(fn() { base + "/" + name })
+  }
   let mut stage = ""
   check_io(start_stage(target, fn(s) { stage = s }))
   errdefer discard_stage(stage)
   {
     set.repair_stream(
-      name => size_of(base + "/" + name),
-      (name, at, n) => chunk(base + "/" + name, at, n),
+      name => size_of(source(name)),
+      (name, at, n) => chunk(source(name), at, n),
       (name, at, b) => {
         check_io(check_path(stage + "/" + name))
         check_io(put_chunk(stage + "/" + name, at.to_double(), b))

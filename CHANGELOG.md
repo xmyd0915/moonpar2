@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Find intact renamed or moved files with repeatable `--search FILE_OR_DIR` arguments to `plan` and `repair`. Restore their original paths and reserve recovery blocks for the remaining damage.
+- Use `RecoverySet::find_replacements` with a random-access store. It filters candidates by length and prefix MD5, then verifies the full contents in bounded reads.
+- Test swapped filenames with an index alone, a changed candidate during repair, and mixed damage on archives written and repaired by both MoonPar2 and par2cmdline.
+
 ## 0.5.0
 
 - Build and test the library and CLI with the MoonBit 1.0 RC1 compiler.
