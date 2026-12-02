@@ -32,6 +32,23 @@ moon run examples/streaming --target js
 
 单次插入或删除通常会改变文件长度，扫描器先按与文件末尾的距离试读，再逐字节扫描仍缺失的块。总长度相同的多处编辑也会触发逐字节搜索。完整块和短尾块分别匹配，相同内容可复用于多个位置。默认使用固定偏移检查。开启搜索时，对仍有缺块的文件最多按两种窗口长度额外扫描，适合先用 `plan` 比较结果。
 
+## 从其他对象中找回块
+
+对于分散在其他对象中的残片，先传入各候选的存储键和实际字节数，确认可恢复后再写入暂存对象：
+
+```moonbit
+let status = set.verify_stream(size, reader, resync=true)
+let candidates = [("found/first.tmp", 8199UL), ("found/second.tmp", 7245UL)]
+let plan = set.plan_with_fragments(status, candidates, reader)
+if plan.state is Repairable {
+  set.repair_stream(size, reader, writer, resync=true, candidates~)
+}
+```
+
+`size` 只接收卷中原名。`reader` 需要同时识别原名和候选键，`writer` 按卷中原名和原始偏移写入。扫描器保留每个块首次匹配的候选键和偏移，可以跨成员复用相同内容。预评估保留传入的文件状态，`plan.missing_slices` 表示搜索后仍需恢复方程的块数。修复时会重新检查实际输入。
+
+候选中既能容纳完整块，也能容纳未补零的短尾块。不同成员的尾块长度越多，扫描候选的遍数可能越多。可以按可能性排列候选，所需位置全部找到时会提前结束。
+
 ## 内存与尺寸
 
 按原位置读取的粒度最多为集合块宽。开启错位扫描时，单次读取最多为块宽与 256 KiB 两者中的较大值。源文件本身不整体留在内存。恢复卷和块校验元数据仍在内存中，运算工作区随恢复块数量、块宽变化。磁盘适配必须保留 UInt64 偏移语义。Node 的精确整数范围覆盖本库的 512 GiB 地址预算。

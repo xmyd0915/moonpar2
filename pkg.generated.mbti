@@ -47,9 +47,10 @@ pub fn RecoverySet::files(Self) -> Array[FileInfo]
 pub fn RecoverySet::find_replacements(Self, Array[String], Array[(String, UInt64)], (String, UInt64, Int32) -> Bytes raise) -> Map[String, String] raise
 pub fn RecoverySet::names(Self) -> Array[String]
 pub fn RecoverySet::plan_repair(Self, Array[FileStatus]) -> RepairPlan raise
+pub fn RecoverySet::plan_with_fragments(Self, Array[FileStatus], Array[(String, UInt64)], (String, UInt64, Int32) -> Bytes raise) -> RepairPlan raise
 pub fn RecoverySet::recovery_blocks(Self) -> Int32
 pub fn RecoverySet::repair(Self, Map[String, Bytes]) -> Array[(String, Bytes)] raise
-pub fn RecoverySet::repair_stream(Self, (String) -> UInt64? raise, (String, UInt64, Int32) -> Bytes raise, (String, UInt64, Bytes) -> Unit raise, resync? : Bool) -> Unit raise
+pub fn RecoverySet::repair_stream(Self, (String) -> UInt64? raise, (String, UInt64, Int32) -> Bytes raise, (String, UInt64, Bytes) -> Unit raise, resync? : Bool, candidates? : Array[(String, UInt64)]) -> Unit raise
 pub fn RecoverySet::verify(Self, Map[String, Bytes]) -> Array[FileStatus]
 pub fn RecoverySet::verify_stream(Self, (String) -> UInt64? raise, (String, UInt64, Int32) -> Bytes raise, resync? : Bool) -> Array[FileStatus] raise
 pub fn RecoverySet::warnings(Self) -> Array[String]

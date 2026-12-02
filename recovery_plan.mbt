@@ -73,6 +73,22 @@ pub fn RecoverySet::plan_repair(
   self : RecoverySet,
   status : Array[FileStatus],
 ) -> RepairPlan raise {
+  self.assess_damage(self.repair_damage(status))
+}
+
+///|
+priv struct RepairDamage {
+  missing : Array[Int32]
+  total : Int32
+  damaged_files : Int32
+  check_only_damaged_files : Int32
+}
+
+///|
+fn RecoverySet::repair_damage(
+  self : RecoverySet,
+  status : Array[FileStatus],
+) -> RepairDamage raise {
   if status.length() != self.members.length() {
     fail("repair status does not cover this recovery set")
   }
@@ -109,8 +125,7 @@ pub fn RecoverySet::plan_repair(
     if !item.healthy {
       damaged_files = damaged_files + 1
     }
-    let count = ((entry.length + self.width.to_uint64() - 1UL) /
-    self.width.to_uint64()).to_int()
+    let count = entry.source_slices(self.width)
     let seen : Map[Int32, Bool] = Map([])
     for index in item.damaged_slices {
       if index < 0 || index >= count || seen.contains(index) {
@@ -124,6 +139,15 @@ pub fn RecoverySet::plan_repair(
     }
     total = total + count
   }
+  { missing, total, damaged_files, check_only_damaged_files, }
+}
+
+///|
+fn RecoverySet::assess_damage(
+  self : RecoverySet,
+  damage : RepairDamage,
+) -> RepairPlan {
+  let { missing, total, damaged_files, check_only_damaged_files, } = damage
   let exponents = self.parity.keys().to_array()
   exponents.sort()
   let rank = recovery_rank(missing, slice_bases(total), exponents)

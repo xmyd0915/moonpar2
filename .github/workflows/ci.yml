@@ -51,3 +51,4 @@ jobs:
             _build/repair-plan.json
             _build/relocated.json
             _build/shifted.json
+            _build/fragments.json

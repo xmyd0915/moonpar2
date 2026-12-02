@@ -180,7 +180,7 @@ pub fn create_stream(
   }
   let out = @buffer.Buffer()
   let creator = @utf8.encode(
-    "MoonPar2 0.7.0 https://github.com/xmyd0915/moonpar2",
+    "MoonPar2 0.8.0 https://github.com/xmyd0915/moonpar2",
   )
   out.write_bytesview(
     write_packet(
@@ -287,18 +287,35 @@ pub fn RecoverySet::verify_stream(
 ///|
 /// Writes to a caller-provided staging sink. Publish the sink only on success.
 /// With resync=true, reuse complete slices found at other offsets in the same member.
+/// Optional (key, length) candidates can supply any remaining slices across
+/// members. The reader accepts both original names and candidate keys.
 pub fn RecoverySet::repair_stream(
   self : RecoverySet,
   size : (String) -> UInt64? raise,
   reader : (String, UInt64, Int32) -> Bytes raise,
   writer : (String, UInt64, Bytes) -> Unit raise,
   resync~ : Bool = false,
+  candidates~ : Array[(String, UInt64)] = [],
 ) -> Unit raise {
   let scan = self.scan_stream(size, reader, resync)
-  let missing = []
+  let unavailable = []
   for i, location in scan.offsets {
     if location is None {
-      missing.push(i)
+      unavailable.push(i)
+    }
+  }
+  let external = self.fragment_sources(unavailable, candidates, reader)
+  let missing = if external.is_empty() {
+    unavailable
+  } else {
+    unavailable.filter(i => !external.contains(i))
+  }
+  let read_available = (name : String, index : Int32, n : Int32) => {
+    if scan.offsets[index] is Some(at) {
+      read_exact(reader, name, at, n)
+    } else {
+      let (key, at) = external[index]
+      read_exact(reader, key, at, n)
     }
   }
   let exponents = self.parity.keys().to_array()
@@ -322,8 +339,8 @@ pub fn RecoverySet::repair_stream(
       let mut bi = 0
       while at < m.length {
         let n = minimum(self.width.to_uint64(), m.length - at).to_int()
-        if scan.offsets[index] is Some(location) {
-          let data = read_exact(reader, m.name, location, n)
+        if scan.offsets[index] is Some(_) || external.contains(index) {
+          let data = read_available(m.name, index, n)
           let block = slice_at(data, 0, self.width)
           if md5(block) != m.sums[16 + bi * 20:32 + bi * 20].to_owned() {
             fail("source changed during repair")
@@ -365,7 +382,7 @@ pub fn RecoverySet::repair_stream(
       let b = if reconstructed.get(index) is Some(r) {
         r[:n].to_owned()
       } else {
-        read_exact(reader, m.name, scan.offsets[index].unwrap(), n)
+        read_available(m.name, index, n)
       }
       digest.update(b)
       writer(m.name, at, b)

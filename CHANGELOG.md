@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Recover files from multiple renamed, truncated or edited copies. Combine `--resync` and repeatable `--search` paths to find intact slices at arbitrary offsets. The plan reports how many missing positions the fragments supply.
+- Use `RecoverySet::plan_with_fragments` and the optional `candidates` argument to `repair_stream` with random-access stores. Reuse identical content across members, including short final slices.
+- Verify index-only and single-parity recovery with both MoonPar2 and par2cmdline as writers and readers. The large-file test distributes distinct slices between two partial copies and checks the restored file and both inputs by SHA-256.
+
 ## 0.7.0
 
 - Recover intact slices from new byte offsets within a damaged file. Use `plan --resync` to count the remaining missing slices and `repair --resync` to rebuild the original contents.

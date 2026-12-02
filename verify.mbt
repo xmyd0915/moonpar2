@@ -27,11 +27,7 @@ fn RecoverySet::scan(self : RecoverySet, files : Map[String, Bytes]) -> Scan {
   for m in self.members {
     let source = files.get(m.name)
     let bad = []
-    let count = if m.recoverable {
-      ((m.length + self.width.to_uint64() - 1UL) / self.width.to_uint64()).to_int()
-    } else {
-      0
-    }
+    let count = m.source_slices(self.width)
     for i = 0; i < count; i = i + 1 {
       let start64 = i.to_uint64() * self.width.to_uint64()
       let end64 = minimum(start64 + self.width.to_uint64(), m.length)

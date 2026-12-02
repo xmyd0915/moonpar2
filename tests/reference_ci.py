@@ -29,6 +29,9 @@ def main():
             name, = [n for n in payload.namelist() if PurePosixPath(n).name == binary]
             exe.write_bytes(payload.read(name))
         os.chmod(exe, 0o755)
+        subprocess.run([sys.executable, str(Path(__file__).with_name("fragments.py")),
+                        "--cli", "_build/moonpar2.cjs", "--par2", str(exe),
+                        "--report", "_build/fragments.json"], check=True)
         subprocess.run([sys.executable, str(Path(__file__).with_name("shifted.py")),
                         "--cli", "_build/moonpar2.cjs", "--par2", str(exe),
                         "--report", "_build/shifted.json"], check=True)

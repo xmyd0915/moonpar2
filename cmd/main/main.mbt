@@ -27,7 +27,7 @@ fn run(args : Array[String]) -> Int32 raise {
     return 0
   }
   if args == ["--version"] {
-    println("MoonPar2 0.7.0")
+    println("MoonPar2 0.8.0")
     return 0
   }
   guard args.length() >= 2 else { fail(usage) }
@@ -183,7 +183,10 @@ fn run(args : Array[String]) -> Int32 raise {
   } else {
     []
   }
-  let replacements = search_sources(set, base, search_roots, statuses)
+  let (replacements, candidates) = search_sources(
+    set, base, search_roots, statuses,
+  )
+  let fragments = if resync { candidates } else { [] }
   if op == "verify" || op == "plan" {
     if op == "plan" {
       // Matched files still need writing at their archive paths, but their
@@ -193,7 +196,11 @@ fn run(args : Array[String]) -> Int32 raise {
           statuses[i] = { ..status, missing: false, damaged_slices: [], }
         }
       }
-      let result = set.plan_repair(statuses)
+      let result = if fragments.is_empty() {
+        set.plan_repair(statuses)
+      } else {
+        set.plan_with_fragments(statuses, fragments, chunk)
+      }
       let label = match result.state {
         Healthy => "healthy"
         Repairable => "repairable"
@@ -206,6 +213,16 @@ fn run(args : Array[String]) -> Int32 raise {
         result.check_only_damaged_files.to_string(),
       )
       println("missing slices " + result.missing_slices.to_string())
+      if !fragments.is_empty() {
+        let mut before = 0
+        for status in statuses {
+          before = before + status.damaged_slices.length()
+        }
+        println(
+          "slices from fragments " +
+          (before - result.missing_slices).to_string(),
+        )
+      }
       println("recovery blocks " + result.available_recovery_slices.to_string())
       println(
         "independent equations " +
@@ -228,7 +245,7 @@ fn run(args : Array[String]) -> Int32 raise {
     }
     return code
   }
-  repair_disk(set, base, args[at], replacements, resync) catch {
+  repair_disk(set, base, args[at], replacements, resync, fragments) catch {
     e => fail(e.to_string() + "; creators: " + set.creators().join("; "))
   }
   println(

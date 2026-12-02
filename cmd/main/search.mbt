@@ -8,15 +8,15 @@ fn search_sources(
   base : String,
   roots : Array[String],
   statuses : Array[@par.FileStatus],
-) -> Map[String, String] raise {
+) -> (Map[String, String], Array[(String, UInt64)]) raise {
   if roots.is_empty() {
-    return Map([])
+    return (Map([]), [])
   }
   let wanted = statuses
     .filter(fn(s) { s.recoverable && !s.damaged_slices.is_empty() })
     .map(fn(s) { s.name })
   if wanted.is_empty() {
-    return Map([])
+    return (Map([]), [])
   }
   let candidates = []
   let seen : Map[String, Bool] = Map([])
@@ -49,5 +49,5 @@ fn search_sources(
       println("matched " + name + " <- " + path)
     }
   }
-  found
+  (found, candidates)
 }

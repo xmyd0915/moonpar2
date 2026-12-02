@@ -113,10 +113,11 @@ fn repair_disk(
   target : String,
   replacements : Map[String, String],
   resync : Bool,
+  fragments : Array[(String, UInt64)],
 ) -> Unit raise {
   check_io(check_path(target))
   let source = (name : String) => {
-    replacements.get(name).unwrap_or_else(fn() { base + "/" + name })
+    replacements.get(name).unwrap_or_else(fn() { resolve_input(base, name) })
   }
   let mut stage = ""
   check_io(start_stage(target, fn(s) { stage = s }))
@@ -130,6 +131,7 @@ fn repair_disk(
         check_io(put_chunk(stage + "/" + name, at.to_double(), b))
       },
       resync~,
+      candidates=fragments,
     )
     check_io(check_path(target))
     let names = set

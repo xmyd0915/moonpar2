@@ -10,6 +10,14 @@ priv struct Member {
 }
 
 ///|
+fn Member::source_slices(self : Member, width : Int32) -> Int32 {
+  if !self.recoverable {
+    return 0
+  }
+  ((self.length + width.to_uint64() - 1UL) / width.to_uint64()).to_int()
+}
+
+///|
 pub fn safe_name(name : String) -> Bool {
   if name.is_empty() ||
     name.length() > 255 ||

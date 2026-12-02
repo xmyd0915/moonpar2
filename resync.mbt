@@ -73,7 +73,7 @@ fn scan_windows(
   width : Int32,
   wanted : Map[UInt32, Map[Bytes, Array[Int32]]],
   outgoing : FixedArray[UInt32],
-  offsets : Array[UInt64?],
+  found : (Int32, String, UInt64) -> Unit,
   reader : (String, UInt64, Int32) -> Bytes raise,
 ) -> Unit raise {
   if actual < span.to_uint64() {
@@ -86,7 +86,7 @@ fn scan_windows(
     let hash = md5(slice_at(data, 0, width))
     if hashes.remove_and_get(hash) is Some(indices) {
       for index in indices {
-        offsets[index] = Some(at)
+        found(index, name, at)
       }
       if hashes.is_empty() {
         wanted.remove(crc)
@@ -127,6 +127,75 @@ fn scan_windows(
 }
 
 ///|
+priv struct SliceTargets {
+  width : Int32
+  crc_bias : UInt32
+  spans : Map[Int32, Map[UInt32, Map[Bytes, Array[Int32]]]]
+}
+
+///|
+fn SliceTargets::new(width : Int32) -> SliceTargets {
+  {
+    width,
+    crc_bias: advance_crc(0xffffffffU, width) ^ 0xffffffffU,
+    spans: Map([]),
+  }
+}
+
+///|
+fn SliceTargets::add(
+  self : SliceTargets,
+  entry : Member,
+  slice : Int32,
+  span : Int32,
+  global_index : Int32,
+) -> Unit {
+  let p = 16 + slice * 20
+  let crc = le32(entry.sums, p + 16) ^ self.crc_bias
+  let hashes = self.spans
+    .get_or_init(span, () => Map([]))
+    .get_or_init(crc, () => Map([]))
+  hashes
+  .get_or_init(entry.sums[p:p + 16].to_owned(), () => [])
+  .push(global_index)
+}
+
+///|
+fn SliceTargets::search(
+  self : SliceTargets,
+  candidates : Array[(String, UInt64)],
+  reader : (String, UInt64, Int32) -> Bytes raise,
+  found : (Int32, String, UInt64) -> Unit,
+) -> Unit raise {
+  if self.spans.is_empty() {
+    return
+  }
+  let outgoing = crc_byte_effects(self.width)
+  for (key, length) in candidates {
+    if self.spans.is_empty() {
+      break
+    }
+    // Snapshot the keys because a confirmed match can exhaust a whole length.
+    for span in self.spans.keys().to_array() {
+      let wanted = self.spans[span]
+      scan_windows(
+        key,
+        length,
+        span,
+        self.width,
+        wanted,
+        outgoing,
+        found,
+        reader,
+      )
+      if wanted.is_empty() {
+        self.spans.remove(span)
+      }
+    }
+  }
+}
+
+///|
 fn resync_member(
   entry : Member,
   actual : UInt64,
@@ -137,8 +206,7 @@ fn resync_member(
   reader : (String, UInt64, Int32) -> Bytes raise,
 ) -> Unit raise {
   // There are at most two window lengths per member: full slices and its tail.
-  let spans : Map[Int32, Map[UInt32, Map[Bytes, Array[Int32]]]] = Map([])
-  let crc_bias = advance_crc(0xffffffffU, width) ^ 0xffffffffU
+  let targets = SliceTargets::new(width)
   for i in bad {
     let at = i.to_uint64() * width.to_uint64()
     let span = minimum(entry.length - at, width.to_uint64()).to_int()
@@ -156,29 +224,9 @@ fn resync_member(
         continue
       }
     }
-    let p = 16 + i * 20
-    let crc = le32(entry.sums, p + 16) ^ crc_bias
-    let hashes = spans
-      .get_or_init(span, () => Map([]))
-      .get_or_init(crc, () => Map([]))
-    hashes
-    .get_or_init(entry.sums[p:p + 16].to_owned(), () => [])
-    .push(first_index + i)
+    targets.add(entry, i, span, first_index + i)
   }
-  if spans.is_empty() {
-    return
-  }
-  let outgoing = crc_byte_effects(width)
-  for span, wanted in spans {
-    scan_windows(
-      entry.name,
-      actual,
-      span,
-      width,
-      wanted,
-      outgoing,
-      offsets,
-      reader,
-    )
-  }
+  targets.search([(entry.name, actual)], reader, (i, _, at) => {
+    offsets[i] = Some(at)
+  })
 }

@@ -7,6 +7,7 @@
 - `manifest.mbt` 处理文件描述、路径与块视图；`create.mbt` 写卷。
 - `locate.mbt` 通过 FileDesc 匹配完整副本。`cmd/main/search.mbt` 枚举用户指定的候选文件，`tests/relocated.py` 验证改名与块损坏同时发生时的修复。
 - `resync.mbt` 按 IFSC 校验同一受损成员中错位的块。`stream.mbt` 保存通过校验的源偏移，供解码与输出复用。`tests/shifted.py` 比对两个工具修复插入和删除后的文件。
+- `fragments.mbt` 将不同成员的缺块映射到共享扫描器，保留候选键及实际偏移。`tests/fragments.py` 验证两个工具从多个残片重建同一文件，并记录大文件实测的 SHA-256、耗时和峰值内存。
 - `field.mbt`、`encode.mbt`、`recover.mbt` 处理有限域及恢复方程。
 - `verify.mbt` 与 `repair.mbt` 提供文件级接口；Node I/O 集中在 `cmd/main`。
 - `stream.mbt` 提供分块 I/O 回调；`checksum.mbt` 提供增量 MD5；`cmd/main/stream_io.mbt` 负责磁盘分块与暂存交付。
